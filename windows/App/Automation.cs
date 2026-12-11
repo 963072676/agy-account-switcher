@@ -131,7 +131,8 @@ internal sealed class Snapshot
     Node? Build(IUIAutomationElement el, int depth)
     {
         int type = el.CachedControlType;
-        if (depth > 0 && type == UIA_DocumentControlTypeId || type == UIA_EditControlTypeId || el.CachedIsPassword != 0)
+        if (el.CachedIsPassword != 0) return new Node("", Role.Password);
+        if (depth > 0 && type == UIA_DocumentControlTypeId || type == UIA_EditControlTypeId)
             return null;
         bool visible = el.CachedIsOffscreen == 0;
         var role = type switch

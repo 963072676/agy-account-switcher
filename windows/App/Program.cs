@@ -7,6 +7,7 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         if (args is ["--smoke-test"]) return Smoke.Run();
+        if (args is ["--smoke-test-chrome"]) return Task.Run(ChromeSmoke.Run).GetAwaiter().GetResult();
         using var mutex = new Mutex(true, @"Local\AgyAccountSwitcher.Win", out bool first);
         if (!first)
         {

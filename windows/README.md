@@ -29,4 +29,4 @@ dotnet run --project windows/Tests -c Release
 ./windows/package.ps1
 ```
 
-产物位于 `dist/win-x64` 和 `dist/win-arm64`，压缩包及 SHA-256 文件在 `dist`。GitHub Actions 在 Windows 上打包并运行 x64 的 `--smoke-test`，启动主窗口并通过 UI Automation 操作独立测试窗中的按钮，不读取真实映射或触发登出。核心规则测试可在 macOS 和 Linux 运行。界面自动化使用 Interop.UIAutomationClient 10.19041.0，许可见随包文件。
+产物位于 `dist/win-x64` 和 `dist/win-arm64`，压缩包及 SHA-256 文件在 `dist`。GitHub Actions 在 Windows 上打包并运行 x64 的 `--smoke-test`，启动主窗口并通过 UI Automation 操作独立测试窗中的按钮，不读取真实映射或触发登出。另有 `--smoke-test-chrome` 检查 Google 签名、单个标签页、测试账号选择和页面切换。它会打开一个临时 Chrome 资料和本地测试页，不访问真实登录页。核心规则测试可在 macOS 和 Linux 运行。界面自动化使用 Interop.UIAutomationClient 10.19041.0，许可见随包文件。

@@ -127,4 +127,12 @@ var browser = new BrowserFlow(link, target, true);
 Check(browser.Next(raw, "tab1", chooser, 1).Kind == ActionKind.Click && browser.Next(raw, "tab1", chooser, 2).Kind == ActionKind.Wait, "single choice");
 Check(browser.Next(raw, "tab2", native, 3).Kind == ActionKind.Wait, "changed tab");
 Check(new BrowserFlow(link, target, true).Next(raw.Replace(state, "invalid"), "tab", chooser, 0).Kind == ActionKind.Wait, "unbound chooser");
+flow = new SwitchFlow(target);
+flow.Next(location);
+Check(flow.Next(copy).Kind == ActionKind.Copy, "recover straight to copy");
+flow.BrowserOpened();
+Check(flow.Next(location).Kind == ActionKind.Fail, "report repeated location error after recovery");
+browser = new BrowserFlow(link, target, true);
+Check(browser.Next(raw, "tab", Group(chooser, new Node("", Role.Password)), 0).Kind == ActionKind.Wait
+    && browser.Next(raw, "tab", chooser, 1).Kind == ActionKind.Wait, "password prompt permanently pauses browser clicks");
 Console.WriteLine($"{count} checks passed.");

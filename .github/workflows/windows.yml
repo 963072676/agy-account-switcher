@@ -31,6 +31,12 @@ jobs:
           $process = Start-Process ./smoke/AgySwitcher.exe -ArgumentList '--smoke-test' -PassThru
           if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'Smoke test timed out' }
           if ($process.ExitCode -ne 0) { throw "Smoke test failed ($($process.ExitCode))" }
+      - name: Verify signed Chrome with a temporary profile and local test page
+        shell: pwsh
+        run: |
+          $process = Start-Process ./smoke/AgySwitcher.exe -ArgumentList '--smoke-test-chrome' -PassThru
+          if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'Chrome test timed out' }
+          if ($process.ExitCode -ne 0) { throw "Chrome test failed ($($process.ExitCode))" }
       - uses: actions/upload-artifact@v6
         with:
           name: AGY-Windows-preview

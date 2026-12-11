@@ -2,7 +2,7 @@ namespace Agy;
 
 public static class GooglePage
 {
-    static bool Human(Node n) => n.Contains("2-step", "two-step", "2 step", "verify it’s you", "verify it's you",
+    public static bool Human(Node n) => n.Role == Role.Password || n.Contains("2-step", "two-step", "2 step", "verify it’s you", "verify it's you",
         "verify your identity", "captcha", "robot", "password", "passkey", "security key", "verification code",
         "验证码", "密碼", "密码", "通行密钥", "通行金鑰", "安全密钥", "安全金鑰", "两步验证", "兩步驗證",
         "验证您的身份", "驗證您的身分", "确认您的身份", "確認您的身分", "验证身份", "機器人", "机器人");
@@ -51,7 +51,7 @@ public sealed class BrowserFlow(AuthLink request, string email, bool confirmDown
     public Decision Next(string url, string tab, Node root, long now)
     {
         static Decision Manual() => new(ActionKind.Wait, "请在新打开的 Chrome 窗口核对邮箱，完成授权或身份验证。");
-        if (finished || tab.Length == 0 || (selectedTab != null && selectedTab != tab)) { Interrupt(); return Manual(); }
+        if (finished || root.All.Any(GooglePage.Human) || tab.Length == 0 || (selectedTab != null && selectedTab != tab)) { Interrupt(); return Manual(); }
         if (request.NativePage(url))
         {
             Interrupt();

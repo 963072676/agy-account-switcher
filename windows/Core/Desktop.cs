@@ -1,6 +1,6 @@
 namespace Agy;
 
-public enum Role { Group, Button, Link, Tab, Menu, Text, Heading, Dialog }
+public enum Role { Group, Button, Link, Tab, Menu, Text, Heading, Dialog, Password }
 
 public sealed class Node(string label, Role role = Role.Group, params Node[] children)
 {
@@ -112,7 +112,7 @@ public sealed class SwitchFlow(string? target)
         }
         if (Phase == Step.Logout) return Changed();
         mismatch = null;
-        if (!signInPage && LoginError(root) is { } error)
+        if (LoginError(root) is { } error)
         {
             var retry = root.Buttons("切换其他账号继续", "切换其他帐号继续", "切换其他账户继续", "切換其他帳戶繼續", "switch accounts to continue",
                 "switch account to continue", "use another account", "重新登录", "重新登入", "sign in again");
@@ -124,6 +124,7 @@ public sealed class SwitchFlow(string? target)
         }
         if (signInPage)
         {
+            recovered = false;
             if (ins.Length > 1 || copies.Length > 1) return Fail("发现多个登录入口，请手动核对。");
             if (Phase == Step.Inspect && copies.Length == 0 &&
                 !root.Scopes(ins[0]).Any(s => s.Any(n => n.Has("welcome to antigravity!", "welcome to antigravity",
@@ -173,7 +174,11 @@ public sealed class SwitchFlow(string? target)
         return Press(settings[0], "正在打开 Antigravity 设置…");
     }
 
-    string? LoginError(Node root) => recovered && !pressedLogin ? null : root.All.Select(Error).FirstOrDefault(e => e != null);
+    string? LoginError(Node root)
+    {
+        if (recovered && Phase == Step.Login) return null;
+        return root.All.Select(Error).FirstOrDefault(e => e != null);
+    }
     static string? Error(Node n)
     {
         if (n.Contains("not currently available in your location", "所在的地区暂不支持", "所在位置暂不可用", "所在地区不可用"))
