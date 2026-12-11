@@ -1,5 +1,7 @@
 # AGY 账号切换
 
+**Windows 预览版**　请参阅 [Windows 安装、使用与构建说明](windows/README.md)。支持 x64 与 ARM64，代码独立放在 `windows/`。以下为 macOS 说明。
+
 macOS 菜单栏工具，通过 Antigravity 桌面应用自己的 Google 登录流程，在已保存的账号和 Chrome 个人资料之间切换。工具不读取或备份 Google 密码、Chrome Cookie 和 Antigravity token。
 
 ## 使用

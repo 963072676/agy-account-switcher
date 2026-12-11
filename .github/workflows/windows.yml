@@ -1,0 +1,41 @@
+name: Windows preview
+
+on:
+  push:
+    branches: [win]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run policy tests and package Windows builds
+        shell: pwsh
+        run: ./windows/package.ps1
+      - name: Smoke-test the packaged x64 app
+        shell: pwsh
+        run: |
+          Expand-Archive dist/AGY-Account-Switcher-win-x64.zip -DestinationPath smoke
+          $process = Start-Process ./smoke/AgySwitcher.exe -ArgumentList '--smoke-test' -PassThru
+          if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'Smoke test timed out' }
+          if ($process.ExitCode -ne 0) { throw "Smoke test failed ($($process.ExitCode))" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AGY-Windows-preview
+          path: |
+            dist/AGY-Account-Switcher-win-*.zip
+            dist/AGY-Account-Switcher-win-*.sha256
+          if-no-files-found: error
+          compression-level: 0
