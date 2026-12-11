@@ -10,6 +10,11 @@ internal static class ChromeSmoke
     public static int Run()
     {
         var root = Directory.CreateTempSubdirectory("agy-test-");
+        var seen = new HashSet<string>();
+        void Trace(string message)
+        {
+            if (seen.Add(message)) Console.Error.WriteLine($"Chrome fixture: {message}");
+        }
         int status = 20;
         try
         {
@@ -41,7 +46,14 @@ internal static class ChromeSmoke
                     try
                     {
                         status = Math.Max(status, 22);
-                        var page = client.Read(handles[0], url => url == expected && !process.HasExited);
+                        var page = client.Read(handles[0], url =>
+                        {
+                            bool matches = Uri.TryCreate(url, UriKind.Absolute, out var address) && address.IsFile &&
+                                Path.GetFullPath(address.LocalPath).Equals(Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase);
+                            Trace($"document URL present={url.Length != 0}, local={address?.IsFile}, matches={matches}");
+                            return matches && !process.HasExited;
+                        });
+                        Trace($"tab={page.Tab.Length > 0}, buttons={page.Root.All.Count(n => n.Actionable)}, headings={page.Root.All.Count(n => n.Role == Role.Heading)}");
                         status = Math.Max(status, 23);
                         if (page.Tab.Length == 0) continue;
                         if (tab != null)
@@ -56,7 +68,8 @@ internal static class ChromeSmoke
                         status = 25;
                         page.Click(button, CancellationToken.None);
                     }
-                    catch (Exception ex) when (ex is COMException or Problem) { }
+                    catch (Problem ex) { Trace(ex.Message); }
+                    catch (COMException ex) { Trace($"UIA error 0x{ex.HResult:x8}"); }
                 }
             }
             finally
@@ -64,7 +77,7 @@ internal static class ChromeSmoke
                 if (!process.HasExited) { process.CloseMainWindow(); process.WaitForExit(4000); }
             }
         }
-        catch (Exception) { return status; }
+        catch (Exception ex) { Trace($"Exception={ex.GetType().Name} at stage {status}"); return status; }
         finally
         {
             try { root.Delete(true); }

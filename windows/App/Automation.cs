@@ -94,7 +94,7 @@ internal sealed class Snapshot
         else
         {
             Collect(root, 0);
-            if (documents.Count != 1) throw new Problem("无法唯一识别应用页面，请只保留一个主窗口并打开账号页。");
+            if (documents.Count != 1) throw new Problem($"无法唯一识别应用页面（可见文档 {documents.Count}），请只保留一个主窗口并打开账号页。");
             document = documents[0];
             url = Address(document);
             if (!trust(url)) throw new Problem("无法核对当前页面来源，请手动打开 Antigravity 的「设置 → 账号」。");
@@ -106,6 +106,10 @@ internal sealed class Snapshot
     {
         foreach (var id in new[] { UIA_ValueValuePropertyId, UIA_LegacyIAccessibleValuePropertyId })
             if (doc.GetCurrentPropertyValue(id) is string { Length: > 0 } s) return s;
+        if (doc.GetCurrentPattern(UIA_ValuePatternId) is IUIAutomationValuePattern value && value.CurrentValue is { Length: > 0 } url)
+            return url;
+        if (doc.GetCurrentPattern(UIA_LegacyIAccessiblePatternId) is IUIAutomationLegacyIAccessiblePattern legacy)
+            return legacy.CurrentValue ?? "";
         return "";
     }
 

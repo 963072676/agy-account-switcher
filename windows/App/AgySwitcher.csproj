@@ -5,6 +5,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>Switcher.ico</ApplicationIcon>
     <Product>AGY 账号切换</Product>
     <Description>Antigravity Account Switcher for Windows</Description>
   </PropertyGroup>

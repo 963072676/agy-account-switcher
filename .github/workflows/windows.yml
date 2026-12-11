@@ -18,7 +18,13 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - name: Check preinstalled .NET SDKs
+        id: sdk
+        shell: pwsh
+        run: |
+          if (dotnet --list-sdks | Select-String '^10\.0\.\d+ ') { 'available=yes' >> $env:GITHUB_OUTPUT }
       - uses: actions/setup-dotnet@v5
+        if: steps.sdk.outputs.available != 'yes'
         with:
           dotnet-version: '10.0.x'
       - name: Run policy tests and package Windows builds
@@ -34,8 +40,9 @@ jobs:
       - name: Verify signed Chrome with a temporary profile and local test page
         shell: pwsh
         run: |
-          $process = Start-Process ./smoke/AgySwitcher.exe -ArgumentList '--smoke-test-chrome' -PassThru
+          $process = Start-Process ./smoke/AgySwitcher.exe -ArgumentList '--smoke-test-chrome' -PassThru -RedirectStandardError chrome-test.log
           if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'Chrome test timed out' }
+          Get-Content chrome-test.log
           if ($process.ExitCode -ne 0) { throw "Chrome test failed ($($process.ExitCode))" }
       - uses: actions/upload-artifact@v6
         with:

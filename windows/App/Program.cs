@@ -68,8 +68,15 @@ internal sealed class MainForm : Form
     readonly Label status = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
     readonly ProgressBar progress = new() { Dock = DockStyle.Fill, Maximum = 4 };
     readonly CheckBox confirm = new() { Text = "自动确认 Google 应用来源", AutoSize = true, Margin = new Padding(5, 10, 5, 3) };
-    readonly ListView list = new() { Dock = DockStyle.Fill, View = View.Details, MultiSelect = false, FullRowSelect = true,
-        HideSelection = false, HeaderStyle = ColumnHeaderStyle.Nonclickable };
+    readonly ListView list = new()
+    {
+        Dock = DockStyle.Fill,
+        View = View.Details,
+        MultiSelect = false,
+        FullRowSelect = true,
+        HideSelection = false,
+        HeaderStyle = ColumnHeaderStyle.Nonclickable
+    };
     readonly Button add, edit, remove, open, check, start, cancel, recopy, refresh;
     readonly bool test;
     Runner? runner;
@@ -79,9 +86,16 @@ internal sealed class MainForm : Form
 
     internal static Button Make(string text, Action action, bool primary = false)
     {
-        var button = new Button { Text = text, AutoSize = true, Padding = new Padding(9, 4, 9, 4), FlatStyle = FlatStyle.Flat,
+        var button = new Button
+        {
+            Text = text,
+            AutoSize = true,
+            Padding = new Padding(9, 4, 9, 4),
+            FlatStyle = FlatStyle.Flat,
             BackColor = primary ? Color.FromArgb(24, 91, 184) : Color.White,
-            ForeColor = primary ? Color.White : Color.FromArgb(24, 44, 72), Cursor = Cursors.Hand };
+            ForeColor = primary ? Color.White : Color.FromArgb(24, 44, 72),
+            Cursor = Cursors.Hand
+        };
         button.FlatAppearance.BorderColor = primary ? button.BackColor : Color.FromArgb(211, 220, 233);
         button.Click += (_, _) => action();
         return button;
@@ -91,7 +105,7 @@ internal sealed class MainForm : Form
     {
         this.test = test;
         Text = "AGY 账号切换  ·  Windows 预览版";
-        Icon = SystemIcons.Application;
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(245, 248, 252);
         ForeColor = Color.FromArgb(24, 44, 72);
@@ -125,7 +139,8 @@ internal sealed class MainForm : Form
         grid.Controls.Add(actions, 0, 6);
         tray = new NotifyIcon { Text = "AGY 账号切换", Icon = Icon, Visible = !test, ContextMenuStrip = menu };
         tray.DoubleClick += (_, _) => Reveal();
-        menu.Opening += (_, _) => BuildMenu();
+        menu.Opening += (_, e) => { BuildMenu(); e.Cancel = false; };
+        tray.BalloonTipClicked += (_, _) => Reveal();
         list.SelectedIndexChanged += (_, _) => UpdateButtons();
         list.DoubleClick += (_, _) => { if (start.Enabled) Begin(Selected); };
         if (!test)
@@ -140,7 +155,7 @@ internal sealed class MainForm : Form
 
     void BuildMenu()
     {
-        while (menu.Items.Count > 0) menu.Items[0].Dispose();
+        foreach (var item in menu.Items.Cast<ToolStripItem>().ToArray()) item.Dispose();
         menu.Items.Add("管理账号与进度", null, (_, _) => Reveal());
         menu.Items.Add("检测当前账号", null, (_, _) => Begin(null)).Enabled = operation == null;
         menu.Items.Add(new ToolStripSeparator());
@@ -256,7 +271,7 @@ internal sealed class MainForm : Form
     void Reveal() { Show(); WindowState = FormWindowState.Normal; Activate(); }
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (!test && !exiting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
+        if (!test && (!exiting || operation != null) && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
         else { operation?.Cancel(); tray.Dispose(); menu.Dispose(); }
         base.OnFormClosing(e);
     }

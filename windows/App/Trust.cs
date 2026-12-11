@@ -46,8 +46,15 @@ internal static class Trust
     {
         Guid policy = new("00AAC56B-CD44-11D0-8CC2-00C04FC295EE");
         var file = new FileInfo { Size = (uint)Marshal.SizeOf<FileInfo>(), Path = Marshal.StringToCoTaskMemUni(path) };
-        var data = new TrustData { Size = (uint)Marshal.SizeOf<TrustData>(), Ui = 2, Choice = 1, Action = 1,
-            File = Marshal.AllocHGlobal(Marshal.SizeOf<FileInfo>()), Flags = 0x1000 };
+        var data = new TrustData
+        {
+            Size = (uint)Marshal.SizeOf<TrustData>(),
+            Ui = 2,
+            Choice = 1,
+            Action = 1,
+            File = Marshal.AllocHGlobal(Marshal.SizeOf<FileInfo>()),
+            Flags = 0x1000
+        };
         try
         {
             Marshal.StructureToPtr(file, data.File, false);
