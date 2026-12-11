@@ -53,7 +53,7 @@ internal static class ChromeSmoke
                             Trace($"document URL present={url.Length != 0}, local={address?.IsFile}, matches={matches}");
                             return matches && !process.HasExited;
                         });
-                        Trace($"tab={page.Tab.Length > 0}, buttons={page.Root.All.Count(n => n.Actionable)}, headings={page.Root.All.Count(n => n.Role == Role.Heading)}");
+                        Trace($"tabs={page.TabCount}, buttons={page.Root.All.Count(n => n.Actionable)}, headings={page.Root.All.Count(n => n.Role == Role.Heading)}");
                         status = Math.Max(status, 23);
                         if (page.Tab.Length == 0) continue;
                         if (tab != null)
@@ -68,7 +68,7 @@ internal static class ChromeSmoke
                         status = 25;
                         page.Click(button, CancellationToken.None);
                     }
-                    catch (Problem ex) { Trace(ex.Message); }
+                    catch (Problem ex) { Trace(string.Concat(ex.Message.Where(c => c < 128))); }
                     catch (COMException ex) { Trace($"UIA error 0x{ex.HResult:x8}"); }
                 }
             }

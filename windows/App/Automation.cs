@@ -77,6 +77,7 @@ internal sealed class Snapshot
     int visited;
     public Node Root { get; }
     public string Url => url;
+    public int TabCount => tabs.Count;
     public string Tab => tabs.Count == 1 ? string.Join(".", tabs[0].GetRuntimeId()) : "";
 
     public Snapshot(nint window, IUIAutomationElement root, Func<string, bool> trust, bool fixture)
@@ -94,10 +95,14 @@ internal sealed class Snapshot
         else
         {
             Collect(root, 0);
-            if (documents.Count != 1) throw new Problem($"无法唯一识别应用页面（可见文档 {documents.Count}），请只保留一个主窗口并打开账号页。");
-            document = documents[0];
-            url = Address(document);
-            if (!trust(url)) throw new Problem("无法核对当前页面来源，请手动打开 Antigravity 的「设置 → 账号」。");
+            // Chromium can publish multiple auxiliary documents for a single tab.
+            // Only descend into the sole top-level document bound to the app/session.
+            var matches = documents.Select(doc => (Element: doc, Address: Address(doc)))
+                .Where(candidate => trust(candidate.Address)).ToArray();
+            if (matches.Length != 1)
+                throw new Problem($"无法唯一识别应用页面（匹配 {matches.Length}/{documents.Count}），请只保留一个主窗口并打开账号页。");
+            document = matches[0].Element;
+            url = matches[0].Address;
         }
         Root = Build(document, 0) ?? throw new Problem("窗口处于隐藏状态，请恢复窗口后重试。");
     }
