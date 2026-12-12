@@ -1,87 +1,88 @@
 #!/bin/bash
 set -euo pipefail
-
-project_dir="$(cd "$(dirname "$0")" && pwd)"
-cd "$project_dir"
-
-# Pin the actual certificate fingerprint, not merely the first matching name.
-# TCC authorizations are tied to the application's designated requirement.
+cd "$(dirname "$0")"
+project_dir="$PWD"
+mode="${1:-development}"
 signing_dir="$HOME/Library/Application Support/AgyAccountSwitcher"
 signing_pin="$signing_dir/signing-identity.sha1"
-requested_identity="${AGY_SIGNING_IDENTITY:-}"
-valid_identities=()
-identity_count=0
-while IFS= read -r fingerprint; do
-    if [[ -n "$fingerprint" ]]; then
-        valid_identities+=("$fingerprint")
-        identity_count=$((identity_count + 1))
-    fi
-done < <(security find-identity -v -p codesigning | awk '/"Apple Development:/ {print $2}')
-
-identity_available() {
-    local available
-    [[ "$identity_count" -gt 0 ]] || return 1
-    for available in "${valid_identities[@]}"; do
-        [[ "$available" == "$1" ]] && return 0
-    done
-    return 1
+app_id="local.agy.account-switcher"
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Info.plist)" == "$app_id" ]] || {
+    echo "应用标识已改变，停止构建。" >&2
+    exit 1
 }
 
-if [[ -e "$signing_pin" ]]; then
-    signing_identity="$(tr -d '[:space:]' < "$signing_pin")"
-    if [[ -n "$requested_identity" && "$requested_identity" != "$signing_identity" ]]; then
-        printf '错误：指定的签名证书与已固定的证书不同；为保留辅助功能授权，已停止构建。\n' >&2
+# Local development keeps the previous signing requirement for Accessibility.
+# Developer ID and ad-hoc builds must never change the pinned local identity.
+case "$mode" in
+    development)
+        identity="${AGY_SIGNING_IDENTITY:-}"
+        if [[ -e "$signing_pin" ]]; then
+            pinned="$(tr -d '[:space:]' < "$signing_pin")"
+            if [[ -z "$pinned" || ( -n "$identity" && "$identity" != "$pinned" ) ]]; then
+                echo "本机签名指纹不匹配，停止构建。" >&2
+                exit 1
+            fi
+            identity="$pinned"
+        fi
+        kind="Apple Development"
+        ;;
+    distribution)
+        kind="Developer ID Application"
+        identity="${AGY_DEVELOPER_ID:-}"
+        [[ -n "$identity" ]] || { echo '缺少 AGY_DEVELOPER_ID，无法签名分发。' >&2; exit 1; }
+        ;;
+    adhoc) identity="-" ;;
+    *) echo "usage: bash build.sh [development|adhoc|distribution]" >&2; exit 2 ;;
+esac
+
+if [[ "$mode" != adhoc ]]; then
+    valid="$(security find-identity -v -p codesigning | awk -v kind="\"$kind:" 'index($0, kind) {print $2}')"
+    if [[ -z "$identity" && "$mode" == development ]]; then
+        identity="$valid"
+    fi
+    if [[ ! "$identity" =~ ^[[:xdigit:]]{40}$ ]] || ! grep -Fiqx "$identity" <<< "$valid"; then
+        echo "请指定可用的 $kind 证书 SHA-1 指纹和对应私钥。不会降级为临时签名。" >&2
         exit 1
     fi
-elif [[ -n "$requested_identity" ]]; then
-    signing_identity="$requested_identity"
-elif [[ "$identity_count" -eq 1 ]]; then
-    signing_identity="${valid_identities[0]}"
-else
-    printf '错误：请在 Xcode 中配置一个有效的 Apple Development 签名证书。\n' >&2
-    if [[ "$identity_count" -gt 1 ]]; then
-        printf '检测到多个证书；首次构建请用 AGY_SIGNING_IDENTITY 指定证书的 SHA-1 指纹。\n' >&2
-    fi
-    exit 1
-fi
-if [[ ! "$signing_identity" =~ ^[[:xdigit:]]{40}$ ]] || ! identity_available "$signing_identity"; then
-    printf '错误：固定的 Apple Development 签名证书不可用；已停止构建，未降级为临时签名。\n' >&2
-    exit 1
-fi
-
-bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$project_dir/Info.plist")"
-if [[ "$bundle_id" != 'local.agy.account-switcher' ]]; then
-    printf '错误：Bundle ID 已改变；为保留辅助功能授权，已停止构建。\n' >&2
-    exit 1
 fi
 
 build_args=(-c release --arch arm64 --arch x86_64)
 swift build "${build_args[@]}"
 binary_dir="$(swift build "${build_args[@]}" --show-bin-path)"
 output_dir="${AGY_OUTPUT_DIR:-$project_dir/dist}"
-app_dir="$output_dir/AGY 账号切换.app"
-mkdir -p "$output_dir"
-mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
-cp "$binary_dir/AgyAccountSwitcher" "$app_dir/Contents/MacOS/AgyAccountSwitcher"
-cp "$project_dir/Info.plist" "$app_dir/Contents/Info.plist"
-chmod 755 "$app_dir/Contents/MacOS/AgyAccountSwitcher"
-# Debug symbol records can contain absolute paths from the build machine.
-strip -S "$app_dir/Contents/MacOS/AgyAccountSwitcher"
-codesign --force --sign "$signing_identity" --timestamp=none "$app_dir" >/dev/null
-codesign --verify --strict "$app_dir"
-codesign --verify --strict -R="certificate leaf = H\"$signing_identity\"" "$app_dir"
+app="$output_dir/AGY 账号切换.app"
+binary="$app/Contents/MacOS/AgyAccountSwitcher"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$binary_dir/AgyAccountSwitcher" "$binary"
+cp Info.plist "$app/Contents/Info.plist"
+chmod 755 "$binary"
+strip -S "$binary"
+for arch in arm64 x86_64; do lipo -verify_arch "$arch" "$binary"; done
+art="${AGY_ARTWORK_DIR:-$project_dir/.build/mac-artwork}"
+version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)"
+swift packaging/macos/Artwork.swift "$art" "$version"
+iconutil -c icns "$art/Switcher.iconset" -o "$app/Contents/Resources/Switcher.icns"
 
-# If the installed app already uses the pinned certificate, verify that a
-# new build still satisfies its designated requirement before distributing it.
-installed_app="$HOME/Applications/AGY 账号切换.app"
-if [[ -d "$installed_app" ]] && codesign --verify --strict -R="certificate leaf = H\"$signing_identity\"" "$installed_app" >/dev/null 2>&1; then
-    installed_requirement="$(codesign -d -r- "$installed_app" 2>&1 | sed -n 's/^designated =>[[:space:]]*//p')"
-    if [[ -z "$installed_requirement" ]] || ! codesign --verify --strict -R="$installed_requirement" "$app_dir" >/dev/null 2>&1; then
-        printf '错误：新版本不满足已安装版本的签名要求；已停止构建。\n' >&2
-        exit 1
+timestamp=--timestamp=none
+if [[ "$mode" == distribution ]]; then timestamp=--timestamp; fi
+codesign --force --options runtime "$timestamp" --sign "$identity" "$app"
+codesign --verify --strict --all-architectures "$app"
+if [[ "$mode" != adhoc ]]; then
+    codesign --verify --strict --all-architectures -R="certificate leaf = H\"$identity\"" "$app"
+fi
+if [[ "$mode" == distribution ]]; then
+    codesign --verify --strict --all-architectures -R='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$app"
+elif [[ "$mode" == development ]]; then
+    installed="$HOME/Applications/AGY 账号切换.app"
+    if [[ -d "$installed" ]] && codesign --verify --strict -R="certificate leaf = H\"$identity\"" "$installed" >/dev/null 2>&1; then
+        requirement="$(codesign -d -r- "$installed" 2>&1 | sed -n 's/^designated =>[[:space:]]*//p')"
+        [[ -n "$requirement" ]] && codesign --verify --strict --all-architectures -R="$requirement" "$app" || {
+            echo "新版本与本机原签名要求不匹配，停止构建。" >&2
+            exit 1
+        }
+    fi
+    if [[ ! -e "$signing_pin" ]]; then
+        (umask 077; mkdir -p "$signing_dir"; printf '%s\n' "$identity" > "$signing_pin")
     fi
 fi
-if [[ ! -e "$signing_pin" ]]; then
-    (umask 077; mkdir -p "$signing_dir"; printf '%s\n' "$signing_identity" > "$signing_pin")
-fi
-printf 'Built: %s\n' "$app_dir"
+printf 'Built (%s): %s\n' "$mode" "$app"

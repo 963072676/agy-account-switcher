@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 import ApplicationServices
 @testable import AgyAccountSwitcher
@@ -118,5 +119,24 @@ final class ControllerRegressionTests: XCTestCase {
                                                       copiedValue: invalid, currentValue: invalid))
         XCTAssertFalse(CopiedLinkPolicy.shouldRestore(before: 10, copied: 11, current: 11,
                                                       copiedValue: invalid, currentValue: "different"))
+    }
+
+    @MainActor
+    func testClipboardPreflightIsReadOnlyAndRejectsOversizedContent() {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        XCTAssertNotNil(ClipboardSnapshot.capture(from: board))
+        board.setString("test", forType: .string)
+        let count = board.changeCount
+        XCTAssertNotNil(ClipboardSnapshot.capture(from: board))
+        XCTAssertEqual(board.changeCount, count)
+        XCTAssertEqual(board.string(forType: .string), "test")
+        board.clearContents()
+        let type = NSPasteboard.PasteboardType("test.agy.binary")
+        XCTAssertTrue(board.setData(Data(count: 16 * 1024 * 1024 + 1), forType: type))
+        let largeCount = board.changeCount
+        XCTAssertNil(ClipboardSnapshot.capture(from: board))
+        XCTAssertEqual(board.changeCount, largeCount)
     }
 }

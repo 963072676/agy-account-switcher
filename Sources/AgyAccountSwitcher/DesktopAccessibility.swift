@@ -155,8 +155,7 @@ actor DesktopAccessibility {
 
 
     private func recoveryScreen(_ nodes: [Node]) -> (button: Int, error: DesktopLoginError)? {
-        let labels: Set<String> = ["切换其他账号继续", "切换其他帐号继续", "切换其他账户继续", "切換其他帳戶繼續",
-                                   "switch accounts to continue", "switch account to continue", "use another account"]
+        let labels = DesktopLoginError.switchAccountLabels
         let retryLabels: Set<String> = ["重新登录", "重新登入", "sign in again"]
         let candidates = controls(nodes, labels: labels.union(retryLabels)).filter { trustedDesktop($0, nodes) }
         guard candidates.count == 1, let button = candidates.first else { return nil }
@@ -254,6 +253,7 @@ actor DesktopAccessibility {
     private var chooserTab: AXUIElement?
     private var chosenAt: TimeInterval?
     private var confirmedDownload = false
+    private var needsManualVerification = false
     private var windowSnapshotValid = false
 
     private func singleTab(window: Int, nodes: [Node]) -> AXUIElement? {
@@ -280,6 +280,7 @@ actor DesktopAccessibility {
         chooserTab = nil
         chosenAt = nil
         confirmedDownload = false
+        needsManualVerification = false
         windowSnapshotValid = pid == nil
         oldWindows = []
         guard let pid else { return }
@@ -299,6 +300,9 @@ actor DesktopAccessibility {
         let clientID = link.clientID
         guard !Task.isCancelled, let state = link.state, state.count >= 16 else {
             return .needsUser("无法核对本次 Google 登录会话，请在 Chrome 中手动选择账号。")
+        }
+        guard !needsManualVerification else {
+            return .needsUser("请在 Chrome 中手动完成身份验证和后续授权，工具会继续核对桌面端账号。")
         }
         guard windowSnapshotValid, oldChromePID == nil || oldChromePID == pid else {
             return .needsUser("Chrome 窗口已变化，请在目标个人资料中手动继续。")
@@ -333,7 +337,11 @@ actor DesktopAccessibility {
         let displayed = members.filter { visible(nodes[$0].element) }
         let text = displayed.flatMap { nodes[$0].labels }.map(normalize).joined(separator: " | ")
         guard attributeReadError == nil else { return .needsUser("Chrome 登录页面读取失败，请手动选择账号。") }
-        guard !GoogleChooserPolicy.requiresHumanVerification([text]) else { return .needsUser("Google 需要验证身份，请按页面提示手动完成。") }
+        guard !GoogleChooserPolicy.requiresHumanVerification([text]) else {
+            chosenAt = nil
+            needsManualVerification = true
+            return .needsUser("Google 需要验证身份，请按页面提示手动完成。")
+        }
         let pageLabels = displayed.flatMap { nodes[$0].labels }.map(normalize)
         guard pageLabels.contains(where: GoogleChooserPolicy.identifiesAntigravity) else {
             return .needsUser("无法确认登录页面对应 Antigravity，请核对后手动继续。")

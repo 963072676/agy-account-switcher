@@ -222,6 +222,11 @@ final class DesktopSwitchController: ObservableObject {
                 }
             }
 
+            // Only a real logout requires preflight. Take a fresh snapshot again at copy time.
+            if case .signOut = flow.phase, ClipboardSnapshot.capture() == nil {
+                finish("剪贴板内容过大或暂时无法备份，未退出原账号。请保存剪贴板内容，复制一段短文本后重试。", action: true)
+                return
+            }
             let observation = await accessibility.desktopStep(pid: pid, step: flow.step)
             guard !Task.isCancelled else { return }
             let effect = flow.accept(observation)

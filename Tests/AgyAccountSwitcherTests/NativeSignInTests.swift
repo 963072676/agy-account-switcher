@@ -30,6 +30,13 @@ final class NativeSignInTests: XCTestCase {
         XCTAssertFalse(NativeSignIn.knownClient(client))
     }
 
+    func testChromeEmptyFragmentIsAcceptedOnlyForTheSourceConfirmationPage() {
+        XCTAssertTrue(NativeSignIn.matchesURL(nativeURL() + "#", clientID: client))
+        XCTAssertFalse(NativeSignIn.matchesURL(nativeURL() + "##", clientID: client))
+        XCTAssertFalse(NativeSignIn.matchesURL(nativeURL() + "#state=other", clientID: client))
+        XCTAssertFalse(NativeSignIn.matchesURL(nativeURL() + "#", clientID: "other"))
+    }
+
     func testSourceConfirmationRequiresTargetIdentityAndNoExtraPermission() {
         let heading = "确定您是从 Google 下载了此应用"
         let labels = [heading, "Google Antigravity", "登录"]

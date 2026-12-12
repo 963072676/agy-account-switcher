@@ -38,6 +38,7 @@ struct SwitchFlow {
     private var confirmationPressed = false
     private var signInPressed = false
     private var mismatchCandidate: String?
+    private var recoveringFrom: DesktopLoginError?
 
     var step: DesktopAccessibility.Step {
         switch phase {
@@ -65,10 +66,13 @@ struct SwitchFlow {
         if case .signedIn = result {} else { mismatchCandidate = nil }
         switch result {
         case let .loginError(error):
+            // The previous error page may still be visible while the login view loads.
+            if phase == .signIn, !signInPressed, recoveringFrom == error { return .idle }
             guard phase == .inspect, target != nil else { return .failed(error.message) }
             phase = .recover(error)
             return .progress("正在从上次登录错误页返回…")
         case .pressedRecovery:
+            if case .recover(let error) = phase { recoveringFrom = error }
             phase = .signIn
             resetNavigation()
             return .progress("正在重新获取登录请求…")

@@ -158,7 +158,8 @@ private struct MenuPanel: View {
                 .foregroundStyle(.blue)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Antigravity 账号切换").font(.headline)
-                Text("桌面版 · Chrome 个人资料").font(.caption).foregroundStyle(.secondary)
+                Text("macOS \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") · Chrome 个人资料")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             if page != .home {

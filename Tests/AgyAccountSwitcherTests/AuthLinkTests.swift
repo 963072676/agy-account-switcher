@@ -31,6 +31,7 @@ final class AuthLinkTests: XCTestCase {
         XCTAssertNil(AuthLink(makeURL(extra: [URLQueryItem(name: "client_id", value: "other.apps.googleusercontent.com")])))
         XCTAssertNil(AuthLink(makeURL(extra: [URLQueryItem(name: "state", value: "other-state")])))
         XCTAssertNil(AuthLink(makeURL() + "\nextra"))
+        XCTAssertNil(AuthLink(makeURL() + "#"))
     }
 
     func testAutomaticConsentRequiresOnlyRecognizedAntigravityScopes() throws {

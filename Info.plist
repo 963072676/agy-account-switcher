@@ -4,12 +4,13 @@
     <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
     <key>CFBundleDisplayName</key><string>AGY 账号切换</string>
     <key>CFBundleExecutable</key><string>AgyAccountSwitcher</string>
+    <key>CFBundleIconFile</key><string>Switcher.icns</string>
     <key>CFBundleIdentifier</key><string>local.agy.account-switcher</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>AGY 账号切换</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>2.0.0</string>
-    <key>CFBundleVersion</key><string>2</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>3</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSAppleEventsUsageDescription</key><string>用于操作 Antigravity 和 Chrome，完成你手动选择的账号切换。</string>

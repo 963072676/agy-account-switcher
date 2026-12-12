@@ -119,4 +119,24 @@ final class SwitchFlowTests: XCTestCase {
         XCTAssertEqual(readOnly.accept(.loginError(.location)), .failed(DesktopLoginError.location.message))
         XCTAssertEqual(readOnly.phase, .inspect)
     }
+
+    func testContinueWithDifferentAccountWaitsForOldErrorToDisappearOnlyOnce() {
+        XCTAssertTrue(DesktopLoginError.switchAccountLabels.contains("continue with different account"))
+        XCTAssertTrue(DesktopLoginError.switchAccountLabels.contains("使用其他账号继续"))
+        XCTAssertFalse(DesktopLoginError.switchAccountLabels.contains("continue"))
+        var flow = SwitchFlow(target: new)
+        _ = flow.accept(.loginError(.expired))
+        _ = flow.accept(.pressedRecovery)
+        XCTAssertEqual(flow.accept(.loginError(.expired)), .idle)
+        XCTAssertEqual(flow.step, .signIn(allowPress: true))
+        _ = flow.accept(.pressedSignIn)
+        XCTAssertEqual(flow.accept(.loginError(.expired)), .failed(DesktopLoginError.expired.message))
+    }
+
+    func testSpecificDesktopErrorOverridesGenericHeading() {
+        XCTAssertEqual(DesktopLoginError.detect(labels: ["账号暂不符合使用条件", "当前所在位置暂不可用"]), .location)
+        XCTAssertEqual(DesktopLoginError.detect(labels: ["设置账号时出现意外", "登录超时"]), .expired)
+        XCTAssertEqual(DesktopLoginError.detect(labels: ["设置账号时出现意外", "请验证您的账号"]), .verification)
+        XCTAssertEqual(DesktopLoginError.detect(labels: ["Sorry, this account is ineligible to use Antigravity"]), .ineligible)
+    }
 }

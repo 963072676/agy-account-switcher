@@ -6,8 +6,7 @@ struct ClipboardSnapshot {
     private let items: [[(NSPasteboard.PasteboardType, Data)]]
     let changeCount: Int
 
-    static func capture() -> ClipboardSnapshot? {
-        let pasteboard = NSPasteboard.general
+    static func capture(from pasteboard: NSPasteboard = .general) -> ClipboardSnapshot? {
         let count = pasteboard.changeCount
         var saved: [[(NSPasteboard.PasteboardType, Data)]] = []
         var size = 0

@@ -238,18 +238,25 @@ enum GoogleChooserPolicy {
 enum DesktopLoginError: String, Equatable {
     case location, ineligible, expired, setup, verification
 
+    static let switchAccountLabels: Set<String> = [
+        "切换其他账号继续", "切换其他帐号继续", "切换其他账户继续", "切換其他帳戶繼續",
+        "使用其他账号继续", "使用其他帐号继续", "使用其他账户继续", "switch accounts to continue",
+        "switch account to continue", "use another account", "continue with different account",
+        "continue with a different account"
+    ]
+
     static func detect(labels: [String]) -> Self? {
         let text = labels.joined(separator: " ").lowercased()
-        if text.contains("please verify your account, then sign in again") ||
-            text.contains("further action is required to use antigravity") { return .verification }
-        if text.contains("not currently available in your location") || text.contains("你所在的地区暂不支持") {
+        func has(_ phrases: String...) -> Bool { phrases.contains(where: text.contains) }
+        // The generic setup/ineligibility heading may precede the actual cause.
+        if has("not currently available in your location", "所在的地区暂不支持", "所在位置暂不可用", "所在地区不可用") {
             return .location
         }
-        if text.contains("this account is ineligible to use antigravity") || text.contains("not eligible for antigravity") {
-            return .ineligible
-        }
-        if text.contains("context deadline exceeded") || text.contains("登录超时") { return .expired }
-        if text.contains("unexpected issue setting up your account") { return .setup }
+        if has("please verify your account, then sign in again", "further action is required to use antigravity",
+               "请验证您的账号") { return .verification }
+        if has("context deadline exceeded", "登录超时") { return .expired }
+        if has("ineligible to use antigravity", "not eligible for antigravity", "不符合使用条件") { return .ineligible }
+        if has("unexpected issue setting up your account", "设置账号时出现意外") { return .setup }
         return nil
     }
 
