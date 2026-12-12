@@ -97,10 +97,16 @@ internal sealed class Snapshot
             Collect(root, 0);
             // Chromium can publish multiple auxiliary documents for a single tab.
             // Only descend into the sole top-level document bound to the app/session.
-            var matches = documents.Select(doc => (Element: doc, Address: Address(doc)))
-                .Where(candidate => trust(candidate.Address)).ToArray();
+            var candidates = documents.Select(doc => (Element: doc, Address: Address(doc))).ToArray();
+            var matches = candidates.Where(candidate => trust(candidate.Address)).ToArray();
             if (matches.Length != 1)
-                throw new Problem($"无法唯一识别应用页面（匹配 {matches.Length}/{documents.Count}），请只保留一个主窗口并打开账号页。");
+            {
+                var reason = matches.Length > 1 ? ReadFailure.AmbiguousDocument :
+                    candidates.Length == 0 ? ReadFailure.NoDocument :
+                    candidates.All(c => c.Address.Length == 0) ? ReadFailure.AddressPending : ReadFailure.NoBinding;
+                throw new Problem($"无法唯一识别应用页面（匹配 {matches.Length}/{documents.Count}），请只保留一个主窗口并打开账号页。",
+                    reason, documents.Count, matches.Length, Tab);
+            }
             document = matches[0].Element;
             url = matches[0].Address;
         }
@@ -120,7 +126,7 @@ internal sealed class Snapshot
 
     IEnumerable<IUIAutomationElement> Children(IUIAutomationElement el, int depth)
     {
-        if (++visited > 5000 || depth > 128) throw new Problem("页面过大，无法安全识别控件，请关闭无关页面后重试。");
+        if (++visited > 5000 || depth > 128) throw new Problem("页面过大，无法安全识别控件，请关闭无关页面后重试。", ReadFailure.TreeLimit);
         var list = el.GetCachedChildren();
         if (list != null)
             for (int i = 0; i < list.Length; i++) yield return list.GetElement(i);
@@ -171,7 +177,7 @@ internal sealed class Snapshot
         if (Windows.Pid(window) != pid || !fixture && (Address(document) != url || !trust(url)) ||
             element.CurrentIsEnabled == 0 || element.CurrentIsOffscreen != 0 ||
             element.CurrentName.Trim().ToLowerInvariant() != node.Label)
-            throw new Problem("界面已变化，未点击。请核对后重试。");
+            throw new Problem("界面已变化，未点击。请核对后重试。", ReadFailure.StaleControl);
         if (element.GetCurrentPattern(UIA_InvokePatternId) is IUIAutomationInvokePattern invoke)
         {
             token.ThrowIfCancellationRequested();
@@ -182,6 +188,6 @@ internal sealed class Snapshot
             token.ThrowIfCancellationRequested();
             tab.Select();
         }
-        else throw new Problem("该控件不支持自动操作，请在对应窗口手动继续。");
+        else throw new Problem("该控件不支持自动操作，请在对应窗口手动继续。", ReadFailure.UnsupportedControl);
     }
 }

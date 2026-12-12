@@ -5,13 +5,23 @@ using System.Text.RegularExpressions;
 
 namespace Agy;
 
+public enum NativeCheck
+{
+    Ok, Client, Callback, ChallengeMethod, Challenge, Scopes, NotGoogle, NotNativePage,
+    Query, QueryCount, PageClient, FlowName, RequestPath, MissingPart, MissingAs, AccountIndex
+}
+
+public enum DocumentKind { Empty, Auxiliary, External, OtherGoogle, Native, NativeEmptyFragment, NativeFragment, InvalidGoogle }
+
 public sealed class AuthLink
 {
     const string Api = "https://www.googleapis.com/auth/";
     const string ClientHash = "bf00c418024ba6bf606ccdc37120976e41bc429dd1d46ecf16a729aa532626ea";
     public string Url { get; }
     readonly string client, state;
-    public bool NativeRequest { get; }
+    public NativeCheck RequestCheck { get; }
+    public bool NativeRequest => RequestCheck == NativeCheck.Ok;
+    public bool HasBinding => state.Length >= 16;
     public bool RoutineConsent { get; }
 
     AuthLink(string url, Dictionary<string, string> fields, Uri destination)
@@ -21,12 +31,13 @@ public sealed class AuthLink
         state = fields.GetValueOrDefault("state", "");
         var scopes = fields.GetValueOrDefault("scope", "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
         var knownClient = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(client))) == ClientHash;
-        NativeRequest = knownClient && destination.Scheme == "http" && destination.Host == "localhost"
-            && destination.Port > 0 && destination.PathAndQuery == "/auth/callback"
-            && fields.GetValueOrDefault("code_challenge_method") == "S256"
-            && Regex.IsMatch(fields.GetValueOrDefault("code_challenge", ""), @"\A[a-zA-Z0-9_-]{43}\z")
-            && scopes.SetEquals(new[] { "cloud-platform", "userinfo.email", "userinfo.profile", "cclog",
-                "experimentsandconfigs", "aicode" }.Select(s => Api + s));
+        RequestCheck = !knownClient ? NativeCheck.Client :
+            destination.Scheme != "http" || destination.Host != "localhost" ||
+            destination.Port <= 0 || destination.PathAndQuery != "/auth/callback" ? NativeCheck.Callback :
+            fields.GetValueOrDefault("code_challenge_method") != "S256" ? NativeCheck.ChallengeMethod :
+            !Regex.IsMatch(fields.GetValueOrDefault("code_challenge", ""), @"\A[a-zA-Z0-9_-]{43}\z") ? NativeCheck.Challenge :
+            !scopes.SetEquals(new[] { "cloud-platform", "userinfo.email", "userinfo.profile", "cclog",
+                "experimentsandconfigs", "aicode" }.Select(s => Api + s)) ? NativeCheck.Scopes : NativeCheck.Ok;
         RoutineConsent = knownClient && scopes.Contains(Api + "aicode") &&
             scopes.IsSubsetOf(["openid", "email", "profile", Api + "userinfo.email", Api + "userinfo.profile", Api + "aicode"]);
     }
@@ -67,7 +78,7 @@ public sealed class AuthLink
 
     public bool Matches(string page)
     {
-        if (state.Length < 16) return false;
+        if (!HasBinding) return false;
         // State and client must occur on the same chain, never in sibling links.
         var queue = new Queue<(string Url, bool State, bool Client)>();
         queue.Enqueue((page, false, false));
@@ -88,11 +99,41 @@ public sealed class AuthLink
         return false;
     }
 
-    public bool NativePage(string page) =>
-        NativeRequest && Google(page, out var uri) && uri.AbsolutePath == "/signin/oauth/v3/firstparty/nativeapp"
-        && Query(uri) is { Count: 6 } q && q.GetValueOrDefault("client_id") == client
-        && q.GetValueOrDefault("flowName") == "GeneralOAuthFlow"
-        && q.GetValueOrDefault("requestPath") == "/signin/oauth/v3/consent"
-        && !string.IsNullOrEmpty(q.GetValueOrDefault("part")) && !string.IsNullOrEmpty(q.GetValueOrDefault("as"))
-        && Regex.IsMatch(q.GetValueOrDefault("authuser", ""), @"\A[0-9]+\z");
+    public bool NativePage(string page) => CheckNativePage(page) == NativeCheck.Ok;
+
+    public static DocumentKind Classify(string page)
+    {
+        if (string.IsNullOrEmpty(page)) return DocumentKind.Empty;
+        if (page == "about:blank" || page.StartsWith("chrome://", StringComparison.Ordinal) ||
+            page.StartsWith("chrome-untrusted://", StringComparison.Ordinal) ||
+            page.StartsWith("chrome-extension://", StringComparison.Ordinal)) return DocumentKind.Auxiliary;
+        if (!Uri.TryCreate(page, UriKind.Absolute, out var uri) ||
+            uri.Host != "accounts.google.com" || uri.Scheme != "https") return DocumentKind.External;
+        if (uri.AbsolutePath == "/signin/oauth/v3/firstparty/nativeapp")
+            return uri.Fragment switch { "" => DocumentKind.Native, "#" => DocumentKind.NativeEmptyFragment, _ => DocumentKind.NativeFragment };
+        return Google(page, out _) ? DocumentKind.OtherGoogle : DocumentKind.InvalidGoogle;
+    }
+
+    public NativeCheck CheckNativePage(string page) => CheckNativePage(page, client, RequestCheck);
+
+    internal static NativeCheck CheckNativePage(string page, string expectedClient, NativeCheck requestCheck)
+    {
+        // Chrome's Windows accessibility provider can append a single empty
+        // fragment to the native confirmation page. Keep the original URL
+        // for the click-time equality check. Never normalize OAuth requests.
+        if (page.EndsWith('#') && page.IndexOf('#') == page.Length - 1)
+            page = page[..^1];
+        if (!Google(page, out var uri)) return NativeCheck.NotGoogle;
+        if (uri.AbsolutePath != "/signin/oauth/v3/firstparty/nativeapp") return NativeCheck.NotNativePage;
+        if (requestCheck != NativeCheck.Ok) return requestCheck;
+        if (Query(uri) is not { } q) return NativeCheck.Query;
+        if (q.Count != 6) return NativeCheck.QueryCount;
+        if (q.GetValueOrDefault("client_id") != expectedClient) return NativeCheck.PageClient;
+        if (q.GetValueOrDefault("flowName") != "GeneralOAuthFlow") return NativeCheck.FlowName;
+        if (q.GetValueOrDefault("requestPath") != "/signin/oauth/v3/consent") return NativeCheck.RequestPath;
+        if (string.IsNullOrEmpty(q.GetValueOrDefault("part"))) return NativeCheck.MissingPart;
+        if (string.IsNullOrEmpty(q.GetValueOrDefault("as"))) return NativeCheck.MissingAs;
+        if (!Regex.IsMatch(q.GetValueOrDefault("authuser", ""), @"\A[0-9]+\z")) return NativeCheck.AccountIndex;
+        return NativeCheck.Ok;
+    }
 }

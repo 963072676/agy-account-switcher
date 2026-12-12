@@ -30,6 +30,7 @@ public sealed class Node(string label, Role role = Role.Group, params Node[] chi
 
 public enum Step { Inspect, Logout, Confirm, Login, Copy, Verify }
 public enum ActionKind { Wait, Click, Copy, Finish, Fail }
+public enum LoginIssue { Setup, Ineligible, Verification, Expired, Location }
 public sealed record Decision(ActionKind Kind, string Message, Node? Control = null, string? Current = null);
 
 public sealed class SwitchFlow(string? target)
@@ -44,6 +45,7 @@ public sealed class SwitchFlow(string? target)
     string? expected, mismatch;
 
     public Step Phase { get; private set; }
+    public LoginIssue? LastIssue { get; private set; }
     public bool Interactive => Phase is Step.Copy or Step.Verify;
     public void Refresh() => openedSettings = openedAccount = false;
     public void RetryCopy() { if (Phase == Step.Copy) copied = false; }
@@ -63,6 +65,7 @@ public sealed class SwitchFlow(string? target)
 
     public Decision Next(Node root)
     {
+        LastIssue = null;
         var outs = root.Buttons(Logout);
         var copies = root.Buttons(Copy).Where(n => IsLoginContext(root, n)).ToArray();
         var ins = root.Buttons(Login).Where(n => IsLoginContext(root, n)).ToArray();
@@ -114,10 +117,13 @@ public sealed class SwitchFlow(string? target)
         mismatch = null;
         if (LoginError(root) is { } error)
         {
+            LastIssue = error;
             var retry = root.Buttons("切换其他账号继续", "切换其他帐号继续", "切换其他账户继续", "切換其他帳戶繼續", "switch accounts to continue",
-                "switch account to continue", "use another account", "重新登录", "重新登入", "sign in again");
+                "switch account to continue", "use another account", "continue with different account",
+                "continue with a different account", "使用其他账号继续", "使用其他帐号继续", "使用其他账户继续",
+                "重新登录", "重新登入", "sign in again");
             if (Phase != Step.Inspect || target == null || retry.Length != 1 ||
-                !root.Scopes(retry[0]).Any(s => s.Any(n => Error(n) == error))) return Fail(error);
+                !root.Scopes(retry[0]).Any(s => s.Any(n => Error(n) == error))) return Fail(Describe(error));
             recovered = true;
             Phase = Step.Login;
             return Press(retry[0], "正在从上次登录错误页返回…");
@@ -174,20 +180,33 @@ public sealed class SwitchFlow(string? target)
         return Press(settings[0], "正在打开 Antigravity 设置…");
     }
 
-    string? LoginError(Node root)
+    LoginIssue? LoginError(Node root)
     {
         if (recovered && Phase == Step.Login) return null;
-        return root.All.Select(Error).FirstOrDefault(e => e != null);
+        // A broad "ineligible" or "setup" heading can precede the specific reason.
+        var issues = root.All.Select(Error).OfType<LoginIssue>().ToHashSet();
+        foreach (var issue in new[] { LoginIssue.Location, LoginIssue.Verification, LoginIssue.Expired,
+            LoginIssue.Ineligible, LoginIssue.Setup })
+            if (issues.Contains(issue)) return issue;
+        return null;
     }
-    static string? Error(Node n)
+    static string Describe(LoginIssue issue) => issue switch
+    {
+        LoginIssue.Location => "Antigravity 提示当前所在地不可用，未完成登录。",
+        LoginIssue.Ineligible => "账号暂不符合使用条件。",
+        LoginIssue.Verification => "请在桌面端完成账号验证后重新登录。",
+        LoginIssue.Expired => "登录请求已过期，请重新发起切换。",
+        _ => "账号设置失败，请查看桌面端错误信息。"
+    };
+    static LoginIssue? Error(Node n)
     {
         if (n.Contains("not currently available in your location", "所在的地区暂不支持", "所在位置暂不可用", "所在地区不可用"))
-            return "当前所在位置暂不可用，未完成登录。";
-        if (n.Contains("ineligible to use antigravity", "not eligible for antigravity", "不符合使用条件")) return "账号暂不符合使用条件。";
+            return LoginIssue.Location;
+        if (n.Contains("ineligible to use antigravity", "not eligible for antigravity", "不符合使用条件")) return LoginIssue.Ineligible;
         if (n.Contains("please verify your account, then sign in again", "further action is required to use antigravity", "请验证您的账号"))
-            return "请在桌面端完成账号验证后重新登录。";
-        if (n.Contains("context deadline exceeded", "登录超时")) return "登录请求已过期，请重新发起切换。";
-        if (n.Contains("unexpected issue setting up your account", "设置账号时出现意外")) return "账号设置失败，请查看桌面端错误信息。";
+            return LoginIssue.Verification;
+        if (n.Contains("context deadline exceeded", "登录超时")) return LoginIssue.Expired;
+        if (n.Contains("unexpected issue setting up your account", "设置账号时出现意外")) return LoginIssue.Setup;
         return null;
     }
 }

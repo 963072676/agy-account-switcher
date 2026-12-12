@@ -5,7 +5,15 @@ using System.Text;
 
 namespace Agy;
 
-internal sealed class Problem(string message) : Exception(message);
+internal enum ReadFailure { Unspecified, NoDocument, AddressPending, NoBinding, AmbiguousDocument, TreeLimit, StaleControl, UnsupportedControl, Com }
+internal sealed class Problem(string message, ReadFailure failure = ReadFailure.Unspecified, int? docs = null,
+    int? matches = null, string? tab = null) : Exception(message)
+{
+    public ReadFailure Failure { get; } = failure;
+    public int? Documents { get; } = docs;
+    public int? Matches { get; } = matches;
+    public string? Tab { get; } = tab;
+}
 
 internal static class Trust
 {

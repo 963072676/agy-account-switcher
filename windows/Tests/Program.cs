@@ -61,6 +61,17 @@ const string raw = google + "/o/oauth2/v2/auth?" + binding + "&response_type=cod
 var link = AuthLink.Parse(raw)!;
 Check(link.Url == raw && link.Matches(raw), "intact desktop OAuth link");
 Check(!link.NativeRequest && !link.RoutineConsent, "unknown client cannot approve consent");
+const string originPage = google + "/signin/oauth/v3/firstparty/nativeapp?client_id=" + client +
+    "&flowName=GeneralOAuthFlow&requestPath=%2Fsignin%2Foauth%2Fv3%2Fconsent&authuser=0&part=example&as=example";
+NativeCheck OriginRule(string input) => AuthLink.CheckNativePage(input, client, NativeCheck.Ok);
+Check(OriginRule(originPage) == NativeCheck.Ok && OriginRule(originPage + "#") == NativeCheck.Ok, "native URL with or without one empty fragment");
+Check(AuthLink.Classify(originPage + "#") == DocumentKind.NativeEmptyFragment, "safe trace identifies empty native fragment");
+Check(OriginRule(originPage + "#text") != NativeCheck.Ok && OriginRule(originPage + "##") != NativeCheck.Ok, "reject nonempty and double fragments");
+Check(OriginRule(originPage.Replace(google, google + ".invalid") + "#") != NativeCheck.Ok, "native fragment never loosens host check");
+Check(OriginRule(originPage.Replace(client, "wrong") + "#") == NativeCheck.PageClient, "native fragment requires original client");
+Check(OriginRule(originPage + "&as=duplicate#") == NativeCheck.Query && OriginRule(originPage + "&extra=x#") == NativeCheck.QueryCount, "strict native parameters");
+Check(OriginRule(originPage.Replace("authuser=0", "authuser=abc") + "#") == NativeCheck.AccountIndex, "native account index check");
+Check(!link.NativePage(originPage + "#") && !link.Matches(raw + "#") && AuthLink.Parse(raw + "#") == null, "no bypass for unknown client or OAuth fragment");
 foreach (string invalid in new[] { raw.Replace(google, google + ".invalid"), raw.Replace("https:", "http:"),
     raw.Replace("localhost", "evil.example.org"), raw.Replace("localhost", "localhost%40evil.example.org"),
     raw + "&state=other", raw + "&%63lient_id=bad", raw + "#x", raw + "\n--guest", raw.Replace("code", "token") })
@@ -114,6 +125,25 @@ Check(flow.Next(location).Kind == ActionKind.Fail, "location failure during veri
 Check(new SwitchFlow(null).Next(location).Kind == ActionKind.Fail, "read-only does not recover");
 Check(new SwitchFlow(target).Next(location).Kind == ActionKind.Click, "recover on explicit switch");
 Check(new SwitchFlow(target).Next(Group(Text("This account is ineligible to use Antigravity"))).Kind == ActionKind.Fail, "ineligible");
+var deadline = Group(Text("There was an unexpected issue setting up your account."), Text("context deadline exceeded"),
+    Button("Continue with different account"), Button("Having trouble signing in?"));
+Check(new SwitchFlow(null).Next(deadline) is {Kind: ActionKind.Fail} timeout && timeout.Message.Contains("过期"), "2.39 timeout overrides generic heading");
+flow = new SwitchFlow(target);
+Check(flow.Next(deadline) is {Kind: ActionKind.Click, Control.Label: "continue with different account"} &&
+      flow.Next(deadline).Kind == ActionKind.Wait, "2.39 retry expired login once on explicit switch");
+Check(flow.Next(login).Kind == ActionKind.Click && flow.Next(copy).Kind == ActionKind.Copy, "2.39 restart login and request fresh link");
+Check(flow.Next(deadline).Kind == ActionKind.Fail, "2.39 do not retry an expired request in a loop");
+var unavailable = Group(Text("Sorry, this account is ineligible to use Antigravity"),
+    Text("Your current account is not eligible for Antigravity, because it is not currently available in your location."),
+    Button("Continue with different account"));
+flow = new SwitchFlow(target);
+flow.Next(copy);
+flow.BrowserOpened();
+Check(flow.Next(unavailable) is { Kind: ActionKind.Fail } denied && denied.Message.Contains("所在地") &&
+    flow.LastIssue == LoginIssue.Location, "explicit location failure takes priority over generic ineligibility");
+Check(new SwitchFlow(null).Next(unavailable).Kind == ActionKind.Fail, "read-only cannot sign in from location error");
+Check(new SwitchFlow(target).Next(Group(deadline, Button("Continue with different account"))).Kind == ActionKind.Fail,
+    "ambiguous recovery never clicks");
 
 var chooser = Group(Text("Choose an account"), Text("Google Antigravity"), Button(target), Button(other));
 Check(GooglePage.Pick(chooser, target)?.Label == target, "choose exact address");
@@ -123,9 +153,20 @@ Check(GooglePage.Pick(Group(Text("Choose an account"), Button(target)), target) 
 var native = Group(new Node("确定您是从 Google 下载了此应用", Role.Heading), Text("Google Antigravity"), Text(target), Button("登录"));
 Check(GooglePage.Consent(native, target, true) != null && GooglePage.Consent(native, other, true) == null, "source confirmation account");
 Check(GooglePage.Consent(Group(native, Text("访问权限")), target, true) == null, "unexpected scope");
+Check(GooglePage.Consent(Group(native, Text("访问权限")), target, true, out var permission) == null &&
+    permission == BrowserCheck.AdditionalPermissions, "diagnose additional permissions");
+Check(GooglePage.Consent(Group(native, Text(other)), target, true, out var multiple) == null &&
+    multiple == BrowserCheck.MultipleEmails, "diagnose email ambiguity");
+Check(GooglePage.Consent(Group(native, Button("登录")), target, true, out var duplicateButton) == null &&
+    duplicateButton == BrowserCheck.ButtonCount, "require a unique native button");
+Check(GooglePage.Consent(Group(native, Text("验证码")), target, true, out var human) == null &&
+    human == BrowserCheck.HumanVerification, "never automate an identity challenge");
 var browser = new BrowserFlow(link, target, true);
 Check(browser.Next(raw, "tab1", chooser, 1).Kind == ActionKind.Click && browser.Next(raw, "tab1", chooser, 2).Kind == ActionKind.Wait, "single choice");
+Check(browser.CanWaitForDocument("tab1", 3000) && !browser.CanWaitForDocument("tab2", 3000) &&
+    !browser.CanWaitForDocument("tab1", 5002), "transient empty document only on original tab for five seconds");
 Check(browser.Next(raw, "tab2", native, 3).Kind == ActionKind.Wait, "changed tab");
+Check(browser.Finished && !browser.CanWaitForDocument("tab1", 4) && browser.LastCheck == BrowserCheck.TabChanged, "changed tab invalidates automatic confirmation");
 Check(new BrowserFlow(link, target, true).Next(raw.Replace(state, "invalid"), "tab", chooser, 0).Kind == ActionKind.Wait, "unbound chooser");
 flow = new SwitchFlow(target);
 flow.Next(location);
